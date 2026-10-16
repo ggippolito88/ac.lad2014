@@ -1366,7 +1366,7 @@ function renderMatchDetail(){
   `;
 }
 
-function renderStats(){
+function statsModel(){
   const byPlayer = {};
   state.roster.forEach(p=> byPlayer[p.id] = {player:p, matches:[], matches2013:[], totMin:0, totGol:0, totPresenze:0});
   state.matches.forEach(m=>{
@@ -1393,7 +1393,54 @@ function renderStats(){
       byPlayer[pid].matches2013.push({opponent:m.opponent, date:m.date, minutes:mins, goals:gol});
     });
   });
-  const list = Object.values(byPlayer).sort((a,b)=> b.totMin - a.totMin);
+  return Object.values(byPlayer).sort((a,b)=> b.totMin - a.totMin);
+}
+
+function runAutoTable(doc, opts){
+  if(typeof doc.autoTable === 'function') doc.autoTable(opts);
+  else if(window.jspdf && typeof window.jspdf.autoTable === 'function') window.jspdf.autoTable(doc, opts);
+  else throw new Error('autoTable non disponibile');
+}
+
+function buildStatsPdf(){
+  const list = statsModel();
+  const doc = new window.jspdf.jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+  const today = fmtDateFull(localISO(new Date()));
+  doc.setFontSize(14);
+  doc.text('Academy Ladispoli - Esordienti 2° anno 2014', 14, 14);
+  doc.setFontSize(11);
+  doc.text('Statistiche', 14, 20);
+  doc.setFontSize(8.5);
+  doc.text(state.matches.length + ' partite registrate  |  Totali delle sole partite con i 2014  |  Generato il ' + today, 14, 25);
+
+  const nm = p => (p.number ? p.number + ' - ' : '') + p.name;
+  runAutoTable(doc, {
+    head: [['Giocatore','Gruppo','Ruolo','Presenze','Minuti','Gol']],
+    body: list.map(e=>[nm(e.player), e.player.group || '-', roleLabel(e.player) || '-', String(e.totPresenze), String(e.totMin), String(e.totGol)]),
+    startY: 29, theme:'grid',
+    styles:{fontSize:8.5, cellPadding:1.0, lineColor:[201,207,194], lineWidth:0.2},
+    headStyles:{fillColor:[16,33,74], textColor:255},
+    columnStyles:{0:{cellWidth:56, fontStyle:'bold'}, 1:{halign:'center'}, 3:{halign:'center'}, 4:{halign:'center'}, 5:{halign:'center'}}
+  });
+
+  const n = doc.getNumberOfPages();
+  if(n>1) for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(8); doc.text('Pagina ' + i + ' di ' + n, 105, 290, {align:'center'}); }
+  return doc;
+}
+
+function downloadStatsPdf(){
+  try{
+    if(!state.roster.length){ showToast('Nessun dato da esportare'); return; }
+    const doc = buildStatsPdf();
+    doc.save('statistiche-academy-ladispoli-2014-' + localISO(new Date()) + '.pdf');
+  }catch(e){
+    console.error('PDF statistiche failed', e);
+    showToast('Creazione PDF non riuscita');
+  }
+}
+
+function renderStats(){
+  const list = statsModel();
   const blocks = list.map(entry=>{
     const p = entry.player;
     const expanded = state.expandedStatPlayer === p.id;
@@ -1430,6 +1477,7 @@ function renderStats(){
   return `
     <h2 class="section-title">Statistiche</h2>
     <div class="section-sub">${state.matches.length} partite registrate in totale · storico per giocatore</div>
+    <div class="fab-row"><button class="btn btn-accent" id="pdfStatsBtn">Scarica PDF</button></div>
     <div class="card">${blocks || `<div class="empty">Nessun dato ancora.</div>`}</div>
   `;
 }
@@ -1682,6 +1730,8 @@ function attachContentHandlers(){
     const [wk, grp, pid, day] = b.dataset.train.split('|');
     cycleTraining(wk, grp, pid, day);
   });
+  const pdfStatsBtn = document.getElementById('pdfStatsBtn');
+  if(pdfStatsBtn) pdfStatsBtn.onclick = downloadStatsPdf;
   const pdfBtn = document.getElementById('pdfGiornateBtn');
   if(pdfBtn) pdfBtn.onclick = downloadGiornatePdf;
   const statusSel = document.getElementById('matchStatus');
